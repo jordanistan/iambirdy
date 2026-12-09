@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed policy tests for Birdy's complete security workflow."""
+"""Fail-closed policy tests for Birdy's security and Pages workflows."""
 
 from pathlib import Path
 import re
@@ -9,6 +9,8 @@ import unittest
 CHECKOUT_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
 GITLEAKS_SHA = "e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e"
 CODEQL_SHA = "915412ff23e8b7659517e607487dbeae018f2934"
+UPLOAD_PAGES_SHA = "fc324d3547104276b827a68afc52ff2a11cc49c9"
+DEPLOY_PAGES_SHA = "368f82528645a54fb793d4d04e342629a3f51346"
 ROOT = Path(__file__).resolve().parents[1]
 SECURITY_WORKFLOW = ROOT / ".github/workflows/review-security.yml"
 PAGES_WORKFLOW = ROOT / ".github/workflows/review-pages.yml"
@@ -55,12 +57,58 @@ jobs:
           build-mode: none
       - uses: github/codeql-action/analyze@{CODEQL_SHA} # v4.39.5
 """
+EXPECTED_PAGES_WORKFLOW = f"""name: Secure site review and Pages
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: review-pages-${{{{ github.ref }}}}
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@{CHECKOUT_SHA} # v7
+        with:
+          persist-credentials: false
+      - name: Security workflow policy
+        run: python3 -m unittest scripts.test_review_security_policy -v
+      - run: node --check site-assets/site.js
+      - run: python3 scripts/test_gallery_curation.py
+      - run: python3 scripts/stage_review.py _review
+      - run: python3 scripts/check_review.py _review
+      - uses: actions/upload-pages-artifact@{UPLOAD_PAGES_SHA} # v5
+        with:
+          path: _review
+  deploy:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{{{ steps.deployment.outputs.page_url }}}}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@{DEPLOY_PAGES_SHA} # v5
+"""
 
 
 class ReviewSecurityPolicyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.workflow = SECURITY_WORKFLOW.read_text()
+        cls.pages_workflow = PAGES_WORKFLOW.read_text()
 
     def test_complete_security_workflow_contract_is_exact(self) -> None:
         self.assertEqual(
@@ -121,12 +169,53 @@ class ReviewSecurityPolicyTests(unittest.TestCase):
             self.workflow.count("GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'"), 1
         )
 
-    def test_pages_validation_runs_policy_once(self) -> None:
-        pages = PAGES_WORKFLOW.read_text()
+    def test_complete_pages_workflow_contract_is_exact(self) -> None:
+        self.assertEqual(
+            PAGES_WORKFLOW.read_bytes(),
+            EXPECTED_PAGES_WORKFLOW.encode("utf-8"),
+        )
+
+    def test_pages_validation_and_deploy_boundaries_are_exact(self) -> None:
+        pages = self.pages_workflow
         command = "python3 -m unittest scripts.test_review_security_policy -v"
         self.assertEqual(pages.count(command), 1)
         validate = pages.split("\n  validate:\n", 1)[1].split("\n  deploy:\n", 1)[0]
         self.assertIn("name: Security workflow policy\n        run: " + command, validate)
+        self.assertIn("pull_request:\n    branches: [main]", pages)
+        self.assertIn("push:\n    branches: [main]", pages)
+        self.assertNotIn("pull_request_target", pages)
+        self.assertEqual(pages.count("permissions:\n  contents: read"), 1)
+        self.assertIn("group: review-pages-${{ github.ref }}", pages)
+        self.assertIn("cancel-in-progress: false", pages)
+        self.assertEqual(pages.count("timeout-minutes: 10"), 2)
+        self.assertEqual(pages.count("persist-credentials: false"), 1)
+        self.assertEqual(pages.count("path: _review"), 1)
+        deploy = pages.split("\n  deploy:\n", 1)[1]
+        self.assertIn("needs: validate", deploy)
+        self.assertIn(
+            "if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'",
+            deploy,
+        )
+        self.assertIn("pages: write", deploy)
+        self.assertIn("id-token: write", deploy)
+        self.assertIn("name: github-pages", deploy)
+        self.assertIn("url: ${{ steps.deployment.outputs.page_url }}", deploy)
+
+    def test_pages_actions_use_only_reviewed_immutable_pins(self) -> None:
+        actions = re.findall(
+            r"(?m)^\s*-?\s*uses:\s*([^\s#]+)", self.pages_workflow
+        )
+        self.assertEqual(
+            actions,
+            [
+                f"actions/checkout@{CHECKOUT_SHA}",
+                f"actions/upload-pages-artifact@{UPLOAD_PAGES_SHA}",
+                f"actions/deploy-pages@{DEPLOY_PAGES_SHA}",
+            ],
+        )
+        for action in actions:
+            with self.subTest(action=action):
+                self.assertRegex(action, r"^[^@\s]+@[0-9a-f]{40}$")
 
 
 if __name__ == "__main__":
