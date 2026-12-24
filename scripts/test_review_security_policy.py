@@ -9,7 +9,7 @@ import unittest
 CHECKOUT_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
 GITLEAKS_SHA = "e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e"
 CODEQL_SHA = "536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
-UPLOAD_PAGES_SHA = "fc324d3547104276b827a68afc52ff2a11cc49c9"
+UPLOAD_PAGES_SHA = "184611a949513b20f61dfa428290541c8711cfdf"
 DEPLOY_PAGES_SHA = "368f82528645a54fb793d4d04e342629a3f51346"
 ROOT = Path(__file__).resolve().parents[1]
 SECURITY_WORKFLOW = ROOT / ".github/workflows/review-security.yml"
@@ -83,7 +83,7 @@ jobs:
       - run: python3 scripts/test_gallery_curation.py
       - run: python3 scripts/stage_review.py _review
       - run: python3 scripts/check_review.py _review
-      - uses: actions/upload-pages-artifact@{UPLOAD_PAGES_SHA} # v5
+      - uses: actions/upload-pages-artifact@{UPLOAD_PAGES_SHA} # v5.0.1
         with:
           path: _review
   deploy:
