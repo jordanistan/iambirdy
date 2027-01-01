@@ -20,7 +20,7 @@ def render_friends(friends):
         if not item.get('alt', '').strip() or not item.get('caption', '').strip():
             raise ValueError('Every friend photo needs alt text and a caption')
         src, thumb, alt, caption = map(escape, (item['src'], item['thumb'], item['alt'], item['caption']))
-        tiles.append(f'<li class="grid-item" data-kind="image"><a class="grid-thumb" href="{src}" data-type="image" '
+        tiles.append(f'<li class="grid-item"><a class="grid-thumb" href="{src}" data-type="image" '
                      f'data-caption="{caption}" target="_blank" rel="noopener noreferrer">'
                      f'<img src="{thumb}" alt="{alt}" loading="lazy" decoding="async"></a></li>')
     count = len(friends)
@@ -29,9 +29,8 @@ def render_friends(friends):
                if count else 'The first photos are on their way.')
     album = (f'<ul class="photo-grid friends-grid" data-gallery data-batch="{BATCH}" aria-describedby="friends-help">'
              + ''.join(tiles) + '</ul>'
-             '<div class="gallery-more" data-gallery-more hidden><p class="micro" data-gallery-status role="status" aria-live="polite"></p>'
-             '<button class="button" type="button" data-gallery-next>Show more</button>'
-             '<button class="button secondary" type="button" data-gallery-all>Show everything</button></div>')
+             '<div class="gallery-more" data-gallery-more hidden><p class="sr-only" data-gallery-status role="status" aria-live="polite"></p>'
+             '<button class="button" type="button" data-gallery-next>Show more photos</button></div>')
     return (f'<section class="section friends" id="friends" aria-labelledby="friends-heading" data-friends-feed="{FEED}">'
             '<p class="kicker">THE PET-A-BIRDY RULE / FRIENDS ALBUM</p>'
             '<h2 id="friends-heading">Everyone Birdy has met.</h2>'

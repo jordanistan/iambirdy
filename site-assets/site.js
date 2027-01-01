@@ -44,60 +44,25 @@ if (workflow) {
 // No autoplay. The only network call is the friends album asking the photo feed named on the page.
 const box = document.querySelector('[data-lightbox]');
 const setupGallery = grid => {
-  const section = grid.closest('section');
   const items = [...grid.querySelectorAll('.grid-item')];
-  const batch = Number(grid.dataset.batch) || 36;
-  const tools = section.querySelector('[data-gallery-tools]');
-  const more = section.querySelector('[data-gallery-more]');
+  const batch = Number(grid.dataset.batch) || 30;
+  const more = grid.closest('section').querySelector('[data-gallery-more]');
   const status = more.querySelector('[data-gallery-status]');
-  const nextBatch = more.querySelector('[data-gallery-next]');
-  // The photo wall starts on its pressed collection (Birdy); an album without collection buttons shows everything.
-  const start = tools && tools.querySelector('button[data-gallery-collection][aria-pressed="true"]');
-  const gallery = { grid, items, filter: 'all', collection: start ? start.dataset.galleryCollection : 'all', limit: batch };
-  gallery.matching = () => items.filter(item =>
-    (gallery.filter === 'all' || item.dataset.kind === gallery.filter) &&
-    (gallery.collection === 'all' || (gallery.collection === 'featured' ? item.dataset.featured === 'true' : item.dataset.collection === gallery.collection))
-  );
-  const pressed = () => tools && tools.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(
-    button.hasAttribute('data-gallery-filter') ? button.dataset.galleryFilter === gallery.filter : button.dataset.galleryCollection === gallery.collection)));
-  gallery.render = () => {
-    const shown = gallery.matching();
-    items.forEach(item => { item.hidden = true; });
-    shown.slice(0, gallery.limit).forEach(item => { item.hidden = false; });
-    const count = Math.min(gallery.limit, shown.length);
-    status.textContent = `Showing ${count} of ${shown.length}`;
-    nextBatch.textContent = `Show ${Math.min(batch, shown.length - count)} more`;
-    more.querySelectorAll('button').forEach(button => { button.hidden = count >= shown.length; });
+  const next = more.querySelector('[data-gallery-next]');
+  let limit = batch;
+  const render = () => {
+    items.forEach((item, position) => { item.hidden = position >= limit; });
+    status.textContent = `Showing ${Math.min(limit, items.length)} of ${items.length}`;
+    more.hidden = limit >= items.length;
   };
-  gallery.showAll = item => {
-    gallery.filter = 'all';
-    gallery.collection = 'all';
-    gallery.limit = Math.max(gallery.limit, items.indexOf(item) + 1);
-    pressed();
-    gallery.render();
-  };
-  if (tools) {
-    tools.addEventListener('click', event => {
-      const button = event.target.closest('button[data-gallery-filter], button[data-gallery-collection]');
-      if (!button) return;
-      if (button.hasAttribute('data-gallery-filter')) gallery.filter = button.dataset.galleryFilter;
-      else gallery.collection = button.dataset.galleryCollection;
-      gallery.limit = batch;
-      pressed();
-      gallery.render();
-    });
-    tools.hidden = false;
-  }
-  nextBatch.addEventListener('click', () => {
-    const first = gallery.matching()[gallery.limit];
-    gallery.limit += batch;
-    gallery.render();
-    if (first) first.querySelector('a').focus();
+  next.addEventListener('click', () => {
+    const first = items[limit];
+    limit += batch;
+    render();
+    if (first) first.querySelector('a').focus({preventScroll: true});
   });
-  more.querySelector('[data-gallery-all]').addEventListener('click', () => { gallery.limit = items.length; gallery.render(); });
-  more.hidden = false;
-  gallery.render();
-  return gallery;
+  render();
+  return { grid, items };
 };
 const friendsSection = document.querySelector('[data-friends-feed]');
 const galleries = box ? [...document.querySelectorAll('[data-gallery]')]
@@ -111,32 +76,41 @@ if (box) {
   let sequence = [];
   let index = 0;
   let opener = null;
+  const preload = offset => {
+    const link = sequence[(index + offset + sequence.length) % sequence.length].querySelector('a');
+    if (link.dataset.type !== 'video') new Image().src = link.href;
+  };
   const show = target => {
     index = (target + sequence.length) % sequence.length;
     const link = sequence[index].querySelector('a');
     const thumb = link.querySelector('img');
-    let media;
     if (link.dataset.type === 'video') {
-      media = document.createElement('video');
-      media.controls = true;
-      media.playsInline = true;
-      media.preload = 'metadata';
-      media.poster = thumb.getAttribute('src');
-      media.src = link.getAttribute('href');
-      media.setAttribute('aria-label', thumb.alt);
+      const video = document.createElement('video');
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = 'metadata';
+      video.poster = thumb.src;
+      video.src = link.href;
+      video.setAttribute('aria-label', thumb.alt);
+      stage.replaceChildren(video);
     } else {
-      media = document.createElement('img');
-      media.src = link.getAttribute('href');
-      media.alt = thumb.alt;
+      // The small preview fills the frame at once; the full photo replaces it when ready.
+      const photo = document.createElement('img');
+      photo.src = thumb.src;
+      photo.alt = thumb.alt;
+      stage.replaceChildren(photo);
+      const full = new Image();
+      full.onload = () => { if (photo.isConnected) photo.src = full.src; };
+      full.src = link.href;
     }
-    stage.replaceChildren(media);
     caption.textContent = link.dataset.caption;
     counter.textContent = `${index + 1} of ${sequence.length}`;
-    original.href = link.getAttribute('href');
+    original.href = link.href;
+    preload(1);
+    preload(-1);
   };
   const open = (gallery, item) => {
-    if (!gallery.matching().includes(item)) gallery.showAll(item);
-    sequence = gallery.matching();
+    sequence = gallery.items;
     opener = document.activeElement;
     show(sequence.indexOf(item));
     box.showModal();
@@ -191,7 +165,7 @@ if (box) {
     const tile = photo => {
       const item = document.createElement('li');
       item.className = 'grid-item';
-      item.dataset.kind = 'image';
+      if (photo.width > 0 && photo.height > 0) item.style.setProperty('--r', Math.min(2, Math.max(.56, photo.width / photo.height)));
       const link = document.createElement('a');
       link.className = 'grid-thumb';
       link.href = photo.full;

@@ -7,14 +7,28 @@ HOST = 'https://birdy-gallery.birdy-scores.workers.dev'
 ALBUM = 'https://photos.app.goo.gl/hmzCdVn8bEniivNn8'
 
 THUMB = re.escape(HOST) + r'/thumbs/birdy-[a-f0-9]{16}\.webp'
-BATCH = 36
+BATCH = 30
+# Tile shapes as width/height percentages; site.css has a matching .r<N> class for each. Inline styles are banned by the CSP.
+SHAPES = (56, 67, 75, 80, 100, 125, 133, 150, 178, 200)
+
+
+def shape(item):
+    width, height = item.get('width'), item.get('height')
+    if not all(type(side) is int and side > 0 for side in (width, height)):
+        raise ValueError('Every gallery item needs its preview width and height')
+    return min(SHAPES, key=lambda value: abs(value - 100 * width / height))
+
+
+def wall_order(item):
+    # Highlights first, then the rest of Birdy's own photos (captioned ones leading), then Instagram.
+    return (not item.get('featured', False), item.get('collection', 'birdy') != 'birdy', not item.get('curated', False))
 
 
 def render_gallery(media):
     if not media:
         raise ValueError('The gallery needs at least one real photo or video')
     tiles = []
-    for item in media:
+    for item in sorted(media, key=wall_order):
         src = item['src']
         kind = item.get('type', 'image')
         if kind not in ('image', 'video'):
@@ -32,40 +46,24 @@ def render_gallery(media):
             raise ValueError('Gallery collection must be Birdy or Instagram')
         if not isinstance(item.get('featured', False), bool):
             raise ValueError('Gallery featured must be a boolean')
-        featured = ' data-featured="true"' if item.get('featured', False) else ''
         if not isinstance(item.get('curated', False), bool):
             raise ValueError('Gallery curated must be a boolean')
         src, thumb, alt, caption = map(escape, (src, thumb, item['alt'], item['caption']))
-        badge = '<span class="grid-badge" aria-hidden="true">▶ Video</span>' if kind == 'video' else ''
+        badge = '<span class="grid-badge" aria-hidden="true">▶</span>' if kind == 'video' else ''
         # Show reviewed descriptions on the page, not only after the viewer opens.
         visible_caption = f'<p class="grid-caption">{caption}</p>' if item.get('curated', False) else ''
-        tiles.append(f'<li class="grid-item" data-kind="{kind}" data-collection="{collection}"{featured}><a class="grid-thumb" href="{src}" data-type="{kind}" '
+        tiles.append(f'<li class="grid-item r{shape(item)}"><a class="grid-thumb" href="{src}" data-type="{kind}" '
                      f'data-caption="{caption}" target="_blank" rel="noopener noreferrer">'
                      f'<img src="{thumb}" alt="{alt}" loading="lazy" decoding="async">{badge}</a>{visible_caption}</li>')
-    total = len(media)
-    videos = sum(item.get('type') == 'video' for item in media)
-    birdy = sum(item.get('collection', 'birdy') == 'birdy' for item in media)
-    instagram = total - birdy
-    featured_count = sum(item.get('featured', False) for item in media)
     return ('<section class="section" id="photos" aria-labelledby="photos-heading">'
             '<p class="kicker">BIRDY UNFILTERED / THE PHOTO ALBUM</p>'
             '<h2 id="photos-heading">The good, the goofy &amp; everything in between.</h2>'
-            f'<p class="micro" id="photo-wall-help">Bluebonnets, boat rides, blanket forts, birthday pizza and a ridiculous number of great faces. There are {total} photos and videos here because Birdy never makes it easy to choose just one. Start with her album, pick the highlights, or explore the whole collection. Open a photo to flip through with arrows or a swipe.</p>'
-            '<div class="gallery-tools" data-gallery-tools hidden><div class="filterbar" role="group" aria-label="Show">'
-            f'<button type="button" data-gallery-filter="all" aria-pressed="true">All <span>{total}</span></button>'
-            f'<button type="button" data-gallery-filter="image" aria-pressed="false">Photos <span>{total - videos}</span></button>'
-            f'<button type="button" data-gallery-filter="video" aria-pressed="false">Videos <span>{videos}</span></button></div>'
-            '<div class="filterbar" role="group" aria-label="Collection">'
-            f'<button type="button" data-gallery-collection="birdy" aria-pressed="true">Birdy’s album <span>{birdy}</span></button>'
-            f'<button type="button" data-gallery-collection="featured" aria-pressed="false">Highlights <span>{featured_count}</span></button>'
-            f'<button type="button" data-gallery-collection="instagram" aria-pressed="false">Instagram archive <span>{instagram}</span></button>'
-            f'<button type="button" data-gallery-collection="all" aria-pressed="false">Everything <span>{total}</span></button></div></div>'
+            '<p class="micro" id="photo-wall-help">Bluebonnets, boat rides, blanket forts, birthday pizza and a ridiculous number of great faces. Open any photo to see it full screen, then flip through with arrows or a swipe.</p>'
             f'<ul class="photo-grid" data-gallery data-batch="{BATCH}" aria-describedby="photo-wall-help">' + ''.join(tiles) + '</ul>'
-            '<div class="gallery-more" data-gallery-more hidden><p class="micro" data-gallery-status role="status" aria-live="polite"></p>'
-            '<button class="button" type="button" data-gallery-next>Show more</button>'
-            '<button class="button secondary" type="button" data-gallery-all>Show everything</button></div>'
+            '<div class="gallery-more" data-gallery-more hidden><p class="sr-only" data-gallery-status role="status" aria-live="polite"></p>'
+            '<button class="button" type="button" data-gallery-next>Show more photos</button></div>'
             '<dialog class="lightbox" data-lightbox aria-labelledby="lightbox-caption">'
-            '<div class="lightbox-bar"><p class="micro" data-lightbox-count></p>'
+            '<div class="lightbox-bar"><p class="sr-only" data-lightbox-count></p>'
             '<a class="lightbox-open" data-lightbox-open href="#photos" target="_blank" rel="noopener noreferrer">Open original ↗</a>'
             '<button class="lightbox-close" type="button" data-lightbox-close aria-label="Close viewer">✕</button></div>'
             '<div class="lightbox-stage" data-lightbox-stage></div>'
