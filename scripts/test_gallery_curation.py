@@ -2,11 +2,12 @@
 """Regression checks for Birdy's curated gallery and its privacy-safe markup."""
 import json
 from pathlib import Path
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from birdy_gallery import render_gallery
+from birdy_gallery import HOST, render_gallery
 
 items = json.loads((ROOT / "birdy-gallery.json").read_text())
 assert len(items) == 589, "Unexpected gallery size; inspect the import before changing totals"
@@ -34,6 +35,8 @@ for key, val in (
     ("collection", "unknown"),
     ("featured", "yes"),
     ("curated", "yes"),
+    ("src", "https://example.com/birdy-06cb4074424dc62b.webp"),
+    ("src", HOST + "/originals/iambirdy.jpg"),
 ):
     altered = [dict(items[0], **{key: val})]
     try:
@@ -52,4 +55,9 @@ assert "A pink collar.<br>A world to explore." not in page
 assert "A name, a setting, and the details" not in page
 assert "Public copies are optimized for the web" not in page
 assert page.count('class="grid-caption"') == 59
+# CI cannot see the bucket, so at least every gallery URL on the page must be one the photo list names.
+known = {item[key] for item in items for key in ("src", "thumb")}
+used = set(re.findall(re.escape(HOST) + r"/[^\s\"]+", page))
+assert used and used <= known, f"Unknown gallery media: {sorted(used - known)[:3]}"
+assert "site-assets/gallery/" not in page
 print("Birdy editorial checks: 589 items, 59 visible reviewed captions, truthful story sections verified")

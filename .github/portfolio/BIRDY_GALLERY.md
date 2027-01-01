@@ -23,3 +23,13 @@ Live deployment follow-up: old CSS/JS were still observed in the cloud browser a
 - Remaining imported photos/videos retain deliberately generic text; do not invent place names or story details without photo review or owner notes. The Instagram archive has known unrelated content; it stays available for curation rather than deleting unverified originals.
 - New regression test `scripts/test_gallery_curation.py` checks exact counts, collection metadata, safe markup, and caption escaping. CI executes it before staging and artifact checking.
 - Review/deployment evidence: pending at commit time; check the PR workflow, merge to main, then confirm the Pages run and live gallery. This source is native iambirdy only; central illnetwork/portfolio generator remains out of sync. Preserve the existing live design. No new fundraising/commerce links.
+
+## Media moved to Cloudflare — 2027-01-01
+
+Photo wall media is no longer in git. This replaces the `site-assets/gallery/` paths mentioned above.
+
+- The R2 bucket `birdy-gallery` holds every photo, video and thumbnail. It is separate from the friends album bucket, `birdy-photos`. The read-only Worker `photos/gallery` serves it at `https://birdy-gallery.birdy-scores.workers.dev/<name>` and `/thumbs/<name>`, with byte ranges for video.
+- `originals/iambirdy.jpg` in the same bucket is the full original hero photo. It carries GPS data, so the Worker never serves `originals/`. Do not make this bucket public or give it an r2.dev address.
+- `birdy-gallery.json` still lists everything, with full URLs. `check_review.py` allows images and video only from this host.
+- To add media: run `python3 scripts/import_gallery_media.py` (writes to the git-ignored `gallery-media/`), then `python3 scripts/upload_gallery.py` (refuses files with metadata), and commit `birdy-gallery.json` and `index.html`. Upload before merging, because CI cannot see whether a file is in the bucket. The importer rewrites `birdy-gallery.json` from scratch, so restore the reviewed captions, collections and highlights from git before committing.
+- To deploy the Worker, from `photos/`: `npx wrangler deploy -c gallery/wrangler.toml`.

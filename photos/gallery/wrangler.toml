@@ -1,0 +1,9 @@
+# Public, read-only photo wall media for iambirdy.com. Separate from the friends album (birdy-photos).
+name = "birdy-gallery"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "GALLERY"
+bucket_name = "birdy-gallery"

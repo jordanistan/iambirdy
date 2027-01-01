@@ -11,3 +11,7 @@ instagram-*.zip
 # Friend photo originals (with GPS) stay on this machine; only stripped copies are committed.
 friends-incoming/
 .venv-friends
+# Photo wall media lives in the Cloudflare R2 bucket birdy-gallery; these are local copies.
+# iambirdy.jpg is the full original, with GPS data.
+/gallery-media/
+/iambirdy.jpg
