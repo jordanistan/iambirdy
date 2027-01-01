@@ -40,50 +40,67 @@ if (workflow) {
   workflow.addEventListener('change', update); update();
 }
 
-// Photo wall: thumbnails load in batches; the viewer opens full-size copies. No autoplay or network calls.
-const grid = document.querySelector('[data-gallery]');
-if (grid) {
+// Photo wall and friends album: thumbnails load in batches; one shared viewer opens full-size copies.
+// No autoplay or network calls.
+const box = document.querySelector('[data-lightbox]');
+const galleries = box ? [...document.querySelectorAll('[data-gallery]')].map(grid => {
+  const section = grid.closest('section');
   const items = [...grid.querySelectorAll('.grid-item')];
   const batch = Number(grid.dataset.batch) || 36;
-  const tools = document.querySelector('[data-gallery-tools]');
-  const more = document.querySelector('[data-gallery-more]');
+  const tools = section.querySelector('[data-gallery-tools]');
+  const more = section.querySelector('[data-gallery-more]');
   const status = more.querySelector('[data-gallery-status]');
   const nextBatch = more.querySelector('[data-gallery-next]');
-  let filter = 'all';
-  let collection = 'birdy';
-  let limit = batch;
-  const matching = () => items.filter(item => 
-    (filter === 'all' || item.dataset.kind === filter) &&
-    (collection === 'all' || (collection === 'featured' ? item.dataset.featured === 'true' : item.dataset.collection === collection))
+  // The photo wall starts on its pressed collection (Birdy); an album without collection buttons shows everything.
+  const start = tools && tools.querySelector('button[data-gallery-collection][aria-pressed="true"]');
+  const gallery = { items, filter: 'all', collection: start ? start.dataset.galleryCollection : 'all', limit: batch };
+  gallery.matching = () => items.filter(item =>
+    (gallery.filter === 'all' || item.dataset.kind === gallery.filter) &&
+    (gallery.collection === 'all' || (gallery.collection === 'featured' ? item.dataset.featured === 'true' : item.dataset.collection === gallery.collection))
   );
-  const render = () => {
-    const shown = matching();
+  const pressed = () => tools && tools.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(
+    button.hasAttribute('data-gallery-filter') ? button.dataset.galleryFilter === gallery.filter : button.dataset.galleryCollection === gallery.collection)));
+  gallery.render = () => {
+    const shown = gallery.matching();
     items.forEach(item => { item.hidden = true; });
-    shown.slice(0, limit).forEach(item => { item.hidden = false; });
-    const count = Math.min(limit, shown.length);
+    shown.slice(0, gallery.limit).forEach(item => { item.hidden = false; });
+    const count = Math.min(gallery.limit, shown.length);
     status.textContent = `Showing ${count} of ${shown.length}`;
     nextBatch.textContent = `Show ${Math.min(batch, shown.length - count)} more`;
     more.querySelectorAll('button').forEach(button => { button.hidden = count >= shown.length; });
   };
-  tools.addEventListener('click', event => {
-    const button = event.target.closest('button[data-gallery-filter], button[data-gallery-collection]');
-    if (!button) return;
-    const attribute = button.hasAttribute('data-gallery-filter') ? 'data-gallery-filter' : 'data-gallery-collection';
-    tools.querySelectorAll('button[' + attribute + ']').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-    if (attribute === 'data-gallery-filter') filter = button.dataset.galleryFilter;
-    else collection = button.dataset.galleryCollection;
-    limit = batch;
-    render();
-  });
+  gallery.showAll = item => {
+    gallery.filter = 'all';
+    gallery.collection = 'all';
+    gallery.limit = Math.max(gallery.limit, items.indexOf(item) + 1);
+    pressed();
+    gallery.render();
+  };
+  if (tools) {
+    tools.addEventListener('click', event => {
+      const button = event.target.closest('button[data-gallery-filter], button[data-gallery-collection]');
+      if (!button) return;
+      if (button.hasAttribute('data-gallery-filter')) gallery.filter = button.dataset.galleryFilter;
+      else gallery.collection = button.dataset.galleryCollection;
+      gallery.limit = batch;
+      pressed();
+      gallery.render();
+    });
+    tools.hidden = false;
+  }
   nextBatch.addEventListener('click', () => {
-    const first = matching()[limit];
-    limit += batch;
-    render();
+    const first = gallery.matching()[gallery.limit];
+    gallery.limit += batch;
+    gallery.render();
     if (first) first.querySelector('a').focus();
   });
-  more.querySelector('[data-gallery-all]').addEventListener('click', () => { limit = items.length; render(); });
+  more.querySelector('[data-gallery-all]').addEventListener('click', () => { gallery.limit = items.length; gallery.render(); });
+  more.hidden = false;
+  gallery.render();
+  return gallery;
+}) : [];
 
-  const box = document.querySelector('[data-lightbox]');
+if (galleries.length) {
   const stage = box.querySelector('[data-lightbox-stage]');
   const caption = box.querySelector('[data-lightbox-caption]');
   const counter = box.querySelector('[data-lightbox-count]');
@@ -114,32 +131,29 @@ if (grid) {
     counter.textContent = `${index + 1} of ${sequence.length}`;
     original.href = link.getAttribute('href');
   };
-  const open = item => {
-    if (!matching().includes(item)) {
-      filter = 'all';
-      collection = 'all';
-      tools.querySelectorAll('button[data-gallery-filter]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.galleryFilter === 'all')));
-      tools.querySelectorAll('button[data-gallery-collection]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.galleryCollection === 'all')));
-      limit = Math.max(batch, items.indexOf(item) + 1);
-      render();
-    }
-    sequence = matching();
+  const open = (gallery, item) => {
+    if (!gallery.matching().includes(item)) gallery.showAll(item);
+    sequence = gallery.matching();
     opener = document.activeElement;
     show(sequence.indexOf(item));
     box.showModal();
   };
-  grid.addEventListener('click', event => {
-    const link = event.target.closest('a.grid-thumb');
-    if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    event.preventDefault();
-    open(link.closest('.grid-item'));
+  const modified = event => event.metaKey || event.ctrlKey || event.shiftKey;
+  galleries.forEach(gallery => {
+    gallery.items[0]?.parentElement.addEventListener('click', event => {
+      const link = event.target.closest('a.grid-thumb');
+      if (!link || modified(event)) return;
+      event.preventDefault();
+      open(gallery, link.closest('.grid-item'));
+    });
   });
   // Photos placed elsewhere on the page open the same viewer.
   document.querySelectorAll('a[data-gallery-src]').forEach(link => link.addEventListener('click', event => {
-    const item = items.find(entry => entry.querySelector('a').getAttribute('href') === link.dataset.gallerySrc);
-    if (!item || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    event.preventDefault();
-    open(item);
+    if (modified(event)) return;
+    for (const gallery of galleries) {
+      const item = gallery.items.find(entry => entry.querySelector('a').getAttribute('href') === link.dataset.gallerySrc);
+      if (item) { event.preventDefault(); open(gallery, item); return; }
+    }
   }));
   box.querySelector('[data-lightbox-prev]').addEventListener('click', () => show(index - 1));
   box.querySelector('[data-lightbox-next]').addEventListener('click', () => show(index + 1));
@@ -162,9 +176,6 @@ if (grid) {
     stage.replaceChildren();
     if (opener) opener.focus();
   });
-  tools.hidden = false;
-  more.hidden = false;
-  render();
 }
 
 // Birdy's Zoomies: an original NES-style runner on a canvas. No network or storage; the best score lasts for the visit.
