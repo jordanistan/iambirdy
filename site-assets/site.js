@@ -41,9 +41,9 @@ if (workflow) {
 }
 
 // Photo wall and friends album: thumbnails load in batches; one shared viewer opens full-size copies.
-// No autoplay or network calls.
+// No autoplay. The only network call is the friends album asking the photo feed named on the page.
 const box = document.querySelector('[data-lightbox]');
-const galleries = box ? [...document.querySelectorAll('[data-gallery]')].map(grid => {
+const setupGallery = grid => {
   const section = grid.closest('section');
   const items = [...grid.querySelectorAll('.grid-item')];
   const batch = Number(grid.dataset.batch) || 36;
@@ -53,7 +53,7 @@ const galleries = box ? [...document.querySelectorAll('[data-gallery]')].map(gri
   const nextBatch = more.querySelector('[data-gallery-next]');
   // The photo wall starts on its pressed collection (Birdy); an album without collection buttons shows everything.
   const start = tools && tools.querySelector('button[data-gallery-collection][aria-pressed="true"]');
-  const gallery = { items, filter: 'all', collection: start ? start.dataset.galleryCollection : 'all', limit: batch };
+  const gallery = { grid, items, filter: 'all', collection: start ? start.dataset.galleryCollection : 'all', limit: batch };
   gallery.matching = () => items.filter(item =>
     (gallery.filter === 'all' || item.dataset.kind === gallery.filter) &&
     (gallery.collection === 'all' || (gallery.collection === 'featured' ? item.dataset.featured === 'true' : item.dataset.collection === gallery.collection))
@@ -98,9 +98,12 @@ const galleries = box ? [...document.querySelectorAll('[data-gallery]')].map(gri
   more.hidden = false;
   gallery.render();
   return gallery;
-}) : [];
+};
+const friendsSection = document.querySelector('[data-friends-feed]');
+const galleries = box ? [...document.querySelectorAll('[data-gallery]')]
+  .filter(grid => !friendsSection || !friendsSection.contains(grid)).map(setupGallery) : [];
 
-if (galleries.length) {
+if (box) {
   const stage = box.querySelector('[data-lightbox-stage]');
   const caption = box.querySelector('[data-lightbox-caption]');
   const counter = box.querySelector('[data-lightbox-count]');
@@ -139,14 +142,15 @@ if (galleries.length) {
     box.showModal();
   };
   const modified = event => event.metaKey || event.ctrlKey || event.shiftKey;
-  galleries.forEach(gallery => {
-    gallery.items[0]?.parentElement.addEventListener('click', event => {
+  const attach = gallery => {
+    gallery.grid.addEventListener('click', event => {
       const link = event.target.closest('a.grid-thumb');
       if (!link || modified(event)) return;
       event.preventDefault();
       open(gallery, link.closest('.grid-item'));
     });
-  });
+  };
+  galleries.forEach(attach);
   // Photos placed elsewhere on the page open the same viewer.
   document.querySelectorAll('a[data-gallery-src]').forEach(link => link.addEventListener('click', event => {
     if (modified(event)) return;
@@ -176,6 +180,54 @@ if (galleries.length) {
     stage.replaceChildren();
     if (opener) opener.focus();
   });
+
+  // Friends album: photos posted with Birdy Cam come from the photo feed, newest first, ahead of the
+  // checked-in ones. If the feed can't be reached, the checked-in photos still show.
+  if (friendsSection) {
+    const grid = friendsSection.querySelector('[data-gallery]');
+    const help = friendsSection.querySelector('#friends-help');
+    const feed = new URL(friendsSection.dataset.friendsFeed);
+    const sameFeed = value => { try { return new URL(value).origin === feed.origin; } catch { return false; } };
+    const tile = photo => {
+      const item = document.createElement('li');
+      item.className = 'grid-item';
+      item.dataset.kind = 'image';
+      const link = document.createElement('a');
+      link.className = 'grid-thumb';
+      link.href = photo.full;
+      link.dataset.type = 'image';
+      link.dataset.caption = photo.caption || 'Another new friend for Birdy.';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      const image = document.createElement('img');
+      image.src = photo.thumb;
+      image.alt = photo.alt;
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      link.append(image);
+      item.append(link);
+      return item;
+    };
+    const finish = () => {
+      const gallery = setupGallery(grid);
+      galleries.push(gallery);
+      attach(gallery);
+      const count = gallery.items.length;
+      help.textContent = count
+        ? `${count} new ${count === 1 ? 'friend' : 'friends'} so far. Pick a photo to see it bigger.`
+        : 'The first photos are on their way.';
+    };
+    fetch(feed, {credentials: 'omit', referrerPolicy: 'no-referrer'})
+      .then(response => response.ok ? response.json() : Promise.reject(new Error('feed')))
+      .then(({photos}) => {
+        // Only photos served by the feed itself are shown; anything else in the reply is ignored.
+        const usable = (Array.isArray(photos) ? photos : []).filter(photo =>
+          photo && sameFeed(photo.full) && sameFeed(photo.thumb) && typeof photo.alt === 'string' && photo.alt.trim());
+        grid.prepend(...usable.map(tile));
+      })
+      .catch(() => {})
+      .finally(finish);
+  }
 }
 
 // Birdy's Zoomies: an original NES-style runner on a canvas. No network or storage; the best score lasts for the visit.

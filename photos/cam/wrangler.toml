@@ -1,0 +1,21 @@
+# Birdy Cam: the owner-only upload app. Cloudflare Access guards the whole hostname, and the Worker
+# checks the Access token again on every request, assets included, so nothing is served without a login.
+# Secrets (wrangler secret put -c cam/wrangler.toml NAME): ACCESS_TEAM_DOMAIN, ACCESS_AUD, OWNER_EMAILS.
+name = "birdy-cam"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+
+[assets]
+directory = "app"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "birdy-photos"
+database_id = "REPLACE_WITH_D1_ID"
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "birdy-photos"
