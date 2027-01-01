@@ -2,10 +2,11 @@
 from html import escape
 import re
 
-ORIGINAL = 'https://raw.githubusercontent.com/jordanistan/iambirdy/main/iambirdy.jpg'
+# Photo wall media lives in the Cloudflare R2 bucket birdy-gallery, served by photos/gallery.
+HOST = 'https://birdy-gallery.birdy-scores.workers.dev'
 ALBUM = 'https://photos.app.goo.gl/hmzCdVn8bEniivNn8'
 
-THUMB = r'site-assets/gallery/thumbs/[A-Za-z0-9][A-Za-z0-9._-]*\.webp'
+THUMB = re.escape(HOST) + r'/thumbs/birdy-[a-f0-9]{16}\.webp'
 BATCH = 36
 
 
@@ -18,16 +19,14 @@ def render_gallery(media):
         kind = item.get('type', 'image')
         if kind not in ('image', 'video'):
             raise ValueError('Gallery type must be image or video')
-        extension = r'(?:jpg|jpeg|png|webp)' if kind == 'image' else r'(?:mp4|webm)'
-        local = re.fullmatch(rf'(?:assets/birdy|site-assets/gallery)/[A-Za-z0-9][A-Za-z0-9._-]*\.{extension}', src, re.I)
-        original_image = kind == 'image' and src in (ORIGINAL, 'iambirdy.jpg')
-        if not original_image and not local:
-            raise ValueError('Use a checked-in media path, not a temporary album URL')
+        extension = 'webp' if kind == 'image' else 'mp4'
+        if not re.fullmatch(re.escape(HOST) + rf'/birdy-[a-f0-9]{{16}}\.{extension}', src):
+            raise ValueError('Use a birdy-gallery media URL, not a temporary album URL')
         if not item.get('alt', '').strip():
             raise ValueError('Every gallery item needs accessible text')
         thumb = item.get('thumb', src if kind == 'image' else '')
         if thumb != src and not re.fullmatch(THUMB, thumb):
-            raise ValueError('Gallery thumbnails must be checked-in WebP previews')
+            raise ValueError('Gallery thumbnails must be birdy-gallery WebP previews')
         collection = item.get('collection', 'birdy')
         if collection not in ('birdy', 'instagram'):
             raise ValueError('Gallery collection must be Birdy or Instagram')

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Create metadata-free, web-sized gallery copies from local Birdy masters."""
+"""Create metadata-free, web-sized gallery copies from local Birdy masters.
+
+Copies land in the git-ignored gallery-media/; scripts/upload_gallery.py sends them to Cloudflare R2.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -8,6 +11,8 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from birdy_gallery import HOST
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'Birdy'
 # Unzipped "Download your information" export from @nerdy.dirty.birdy; optional.
@@ -15,7 +20,7 @@ INSTAGRAM = ROOT / 'instagram'
 # Only media the export lists as live posts or reels; deleted, archived and profile items stay out.
 INSTAGRAM_INDEXES = ('posts.json', 'posts_1.json', 'reels.json')
 INSTAGRAM_DELETED = 'recently_deleted_content.json'
-DESTINATION = ROOT / 'site-assets' / 'gallery'
+DESTINATION = ROOT / 'gallery-media'
 THUMBNAILS = DESTINATION / 'thumbs'
 MANIFEST = ROOT / 'birdy-gallery.json'
 IMAGES = {'.jpg', '.jpeg', '.png', '.webp', '.dng'}
@@ -126,9 +131,9 @@ def main() -> None:
         from_instagram = source.is_relative_to(INSTAGRAM.resolve())
         kind = 'video' if is_video else 'photo'
         manifest.append({
-            'src': f'site-assets/gallery/{filename}',
+            'src': f'{HOST}/{filename}',
             'type': 'video' if is_video else 'image',
-            'thumb': f'site-assets/gallery/thumbs/{thumbnail.name}',
+            'thumb': f'{HOST}/thumbs/{thumbnail.name}',
             'alt': ("Birdy, a speckled brown and white dog wearing a pink collar, looking toward the camera outdoors"
                     if is_hero else f"{kind.capitalize()} from Birdy's Instagram" if from_instagram
                     else "Video from Birdy's collection" if is_video
