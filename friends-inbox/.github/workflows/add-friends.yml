@@ -1,0 +1,113 @@
+# Lives in the PRIVATE inbox repo (jordanistan/birdy-friends-inbox), not in iambirdy.
+# Upload photos to incoming/ and this turns them into an iambirdy pull request:
+# metadata-free web copies, thumbnails and Claude-written captions. The originals
+# never reach the public repo; they are removed from incoming/ once they are in a PR.
+name: Add friends to Birdy's album
+on:
+  push:
+    branches: [main]
+    paths: ['incoming/**']
+  workflow_dispatch:
+permissions:
+  contents: write # only to clear incoming/ in this private repo
+concurrency:
+  group: add-friends
+  cancel-in-progress: false
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the inbox
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: inbox
+      - name: Stop if there is nothing new
+        id: check
+        run: |
+          if find inbox/incoming -type f ! -name '.*' 2>/dev/null | grep -q .; then
+            echo "photos=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "No photos waiting in incoming/"
+          fi
+      - name: Check out iambirdy
+        if: steps.check.outputs.photos == 'yes'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: jordanistan/iambirdy
+          path: site
+          # Fine-grained token for jordanistan/iambirdy only: Contents and Pull requests read/write.
+          token: ${{ secrets.IAMBIRDY_TOKEN }}
+      - name: Pick the pull request branch
+        if: steps.check.outputs.photos == 'yes'
+        id: branch
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ secrets.IAMBIRDY_TOKEN }}
+        run: |
+          # One rolling PR: more uploads before you merge are added to it instead of conflicting.
+          branch=friends/new
+          open=$(gh pr list --repo jordanistan/iambirdy --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            git fetch -q origin "$branch" && git switch -q "$branch"
+          else
+            git switch -q -c "$branch"
+          fi
+          echo "name=$branch" >> "$GITHUB_OUTPUT"
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+      - name: Install the photo and caption tools (pinned, hash-checked)
+        if: steps.check.outputs.photos == 'yes'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --only-binary :all: -r site/scripts/friends-requirements.txt
+      - name: Make the web copies and captions
+        if: steps.check.outputs.photos == 'yes'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # The upload's commit message is a note for the captions ("Met Sam at the farmers market").
+          HINT: ${{ github.event.head_commit.message }}
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" site/scripts/add_friends.py inbox/incoming --hint "$HINT"
+      - name: Check the site still passes
+        if: steps.check.outputs.photos == 'yes'
+        working-directory: site
+        run: |
+          node --check site-assets/site.js
+          python3 scripts/stage_review.py "$RUNNER_TEMP/review"
+          python3 scripts/check_review.py "$RUNNER_TEMP/review"
+      - name: Open or update the iambirdy pull request
+        if: steps.check.outputs.photos == 'yes'
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ secrets.IAMBIRDY_TOKEN }}
+          BRANCH: ${{ steps.branch.outputs.name }}
+          OPEN: ${{ steps.branch.outputs.open }}
+        run: |
+          git add birdy-friends.json index.html site-assets
+          if git diff --cached --quiet; then
+            echo "Nothing new for the album (already added or skipped)"
+            exit 0
+          fi
+          git config user.name "Birdy's friends inbox"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Add new friends to Birdy's album"
+          if [ -n "$OPEN" ]; then git push -q origin "$BRANCH"; else git push -q --force origin "$BRANCH"; fi
+          python3 scripts/friends_pr_body.py > "$RUNNER_TEMP/body.md"
+          if [ -n "$OPEN" ]; then
+            gh pr edit "$OPEN" --repo jordanistan/iambirdy --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --repo jordanistan/iambirdy --base main --head "$BRANCH" \
+              --title "Add new friends to Birdy's album" --body-file "$RUNNER_TEMP/body.md"
+          fi
+      - name: Clear the processed photos from incoming/
+        if: steps.check.outputs.photos == 'yes'
+        working-directory: inbox
+        run: |
+          # Remove only what this run saw; anything uploaded meanwhile waits for the next run.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git ls-files -z incoming | grep -zv '^incoming/\.keep$' | xargs -0 -r git rm -q --
+          touch incoming/.keep && git add incoming/.keep
+          git commit -q -m "Clear photos added in run ${GITHUB_RUN_ID}"
+          git pull -q --rebase
+          git push -q
