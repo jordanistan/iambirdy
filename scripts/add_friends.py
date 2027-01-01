@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Add new "Friends Birdy has met" photos to the album.
 
-Usage: add_friends.py <incoming-folder> [--hint TEXT]
+Usage: add_friends.py [incoming-folder] [--caption TEXT]
 
-Each photo becomes a metadata-free web copy and a thumbnail with an opaque name,
-plus alt text and a caption written by Claude when ANTHROPIC_API_KEY is set.
+Each photo becomes a metadata-free web copy and a thumbnail with an opaque name.
+With ANTHROPIC_API_KEY set, Claude writes the alt text and caption, using --caption
+as a note. Without it, --caption (or a generic line) is the caption.
 The original file, its name and its metadata are never published.
+The default folder, friends-incoming/, is ignored by git so originals stay local.
 """
 from __future__ import annotations
 
@@ -32,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / 'site-assets' / 'friends'
 THUMBS = FOLDER / 'thumbs'
 MANIFEST = ROOT / 'birdy-friends.json'
+LOCAL_INBOX = ROOT / 'friends-incoming'
 PHOTOS = {'.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif'}
 MAX_BYTES = 50 * 1024 * 1024
 MODEL = 'claude-opus-5-5'
@@ -107,8 +110,8 @@ def hint_from(text: str) -> str:
 def describe(web_copy: bytes, hint: str) -> dict:
     """Ask Claude for alt text and a caption; fall back to generic text on any problem."""
     if not os.environ.get('ANTHROPIC_API_KEY'):
-        print('  No ANTHROPIC_API_KEY: using a generic caption')
-        return dict(FALLBACK)
+        # No AI yet: the owner's own words are the caption; edit birdy-friends.json to change it.
+        return {'alt': FALLBACK['alt'], 'caption': hint or FALLBACK['caption']}
     import anthropic
     note = f"Owner's note about this upload: {hint}" if hint else "The owner left no note about this upload."
     client = anthropic.Anthropic()
@@ -151,9 +154,12 @@ def describe(web_copy: bytes, hint: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('incoming', type=Path)
-    parser.add_argument('--hint', default='', help="the upload's commit message, used as a note for the caption")
+    parser.add_argument('incoming', type=Path, nargs='?', default=LOCAL_INBOX)
+    parser.add_argument('--caption', '--hint', dest='hint', default='',
+                        help="caption for these photos; with a Claude key it's a note for Claude instead")
     args = parser.parse_args()
+    if not args.incoming.is_dir():
+        raise SystemExit(f'No folder at {args.incoming}: put new photos there first')
     hint = hint_from(args.hint)
     THUMBS.mkdir(parents=True, exist_ok=True)
     friends = json.loads(MANIFEST.read_text()) if MANIFEST.exists() else []
