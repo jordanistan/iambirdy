@@ -6,9 +6,13 @@ from urllib.parse import urlsplit, unquote
 import re, sys, json
 import xml.etree.ElementTree as ET
 
+# The photo wall's media host (photos/gallery). Images and videos may load from it; nothing else may.
+GALLERY='https://birdy-gallery.birdy-scores.workers.dev'
+GALLERY_MEDIA=re.compile(re.escape(GALLERY)+r'/(?:(?:thumbs/)?birdy-[a-f0-9]{16}\.webp|birdy-[a-f0-9]{16}\.mp4)')
+
 class Page(HTMLParser):
     def __init__(self):
-        super().__init__(); self.ids=set(); self.refs=[]; self.errors=[]; self.csp=False; self.connect=None; self.img=None; self.scoreboards=set(); self.feeds=set(); self.lang=False; self.h1=0; self.title=False
+        super().__init__(); self.ids=set(); self.refs=[]; self.errors=[]; self.csp=False; self.connect=None; self.img=None; self.media=None; self.scoreboards=set(); self.feeds=set(); self.lang=False; self.h1=0; self.title=False
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
         if tag=='html': self.lang=a.get('lang')=='en'
@@ -23,6 +27,8 @@ class Page(HTMLParser):
             self.connect=directive.group(1).strip() if directive else None
             directive=re.search(r'img-src ([^;]+)',a.get('content',''))
             self.img=directive.group(1).strip() if directive else None
+            directive=re.search(r'media-src ([^;]+)',a.get('content',''))
+            self.media=directive.group(1).strip() if directive else None
             if "'unsafe-inline'" in a.get('content','') or "'unsafe-eval'" in a.get('content',''): self.errors.append('Unsafe CSP')
         if a.get('data-scoreboard'): self.scoreboards.add(a['data-scoreboard'])
         if a.get('data-friends-feed'): self.feeds.add(a['data-friends-feed'])
@@ -47,9 +53,11 @@ def check(root):
         connect=set((d.connect or '').split())
         if not connect or (connect!={"'none'"} and not connect<=apis):
             errors.append(f'{p.relative_to(root)}: connect-src must be none or origins named by the page scoreboard/photo feed')
-        # Images come from the artifact itself, plus the page's own photo feed.
-        if d.img is not None and not set(d.img.split())<={"'self'"}|feeds:
-            errors.append(f'{p.relative_to(root)}: img-src may add only the page photo feed origin')
+        # Images come from the artifact itself, the page's own photo feed and the photo wall host.
+        if d.img is not None and not set(d.img.split())<={"'self'",GALLERY}|feeds:
+            errors.append(f'{p.relative_to(root)}: img-src may add only the page photo feed and gallery origins')
+        if d.media is not None and not set(d.media.split())<={"'self'",GALLERY}:
+            errors.append(f'{p.relative_to(root)}: media-src may add only the gallery origin')
         if not(d.lang and d.csp and d.h1==1 and d.title): errors.append(f'{p.relative_to(root)}: missing language/CSP/title or invalid H1 count')
     for p,d in pages.items():
         for tag,ref in d.refs:
@@ -57,7 +65,7 @@ def check(root):
             if u.scheme or u.netloc:
                 if u.scheme not in ('https','mailto'): errors.append(f'{p.name}: unsafe scheme {u.scheme}')
                 if u.scheme=='mailto': errors.append(f'{p.name}: live email address')
-                if tag in ('script','img','link','video','source') and not (tag=='img' and ref=='https://raw.githubusercontent.com/jordanistan/iambirdy/main/iambirdy.jpg'): errors.append(f'{p.name}: external resource {ref}')
+                if tag in ('script','img','link','video','source') and not (tag in ('img','video','source') and GALLERY_MEDIA.fullmatch(ref)): errors.append(f'{p.name}: external resource {ref}')
                 continue
             target=(root/u.path.lstrip('/')) if u.path.startswith('/') else (p.parent/unquote(u.path) if u.path else p)
             if target.is_dir(): target/='index.html'
