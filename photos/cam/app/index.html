@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#d81b6a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Birdy Cam">
+<title>Birdy Cam</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<main>
+  <header><h1>Birdy Cam</h1><p class="who" data-who></p></header>
+
+  <section class="card" aria-labelledby="add-heading">
+    <h2 id="add-heading">Add a new friend</h2>
+    <label class="pick">
+      <input type="file" accept="image/*" data-file>
+      <span>📷 Take or choose a photo</span>
+    </label>
+    <figure class="preview" data-preview hidden><img alt="" data-preview-img></figure>
+    <label for="caption">Caption <span class="hint">(optional, shown on the site)</span></label>
+    <input id="caption" maxlength="120" placeholder="Met Sam at the farmers market" data-caption>
+    <label for="alt">What’s in the photo? <span class="hint">(optional, read aloud to blind visitors)</span></label>
+    <input id="alt" maxlength="200" placeholder="Birdy sitting on a bench next to a friend" data-alt>
+    <p class="note">Location and camera details are removed on this phone before the photo is sent. Only post people who said yes.</p>
+    <button type="button" data-upload disabled>Post to iambirdy.com</button>
+    <p class="status" role="status" aria-live="polite" data-status></p>
+  </section>
+
+  <section aria-labelledby="posted-heading">
+    <h2 id="posted-heading">On the site <span data-count></span></h2>
+    <ul class="posted" data-posted></ul>
+  </section>
+</main>
+<template data-row>
+  <li class="row">
+    <img alt="" loading="lazy" data-thumb>
+    <div class="fields">
+      <input maxlength="120" aria-label="Caption" data-edit-caption>
+      <input maxlength="200" aria-label="What’s in the photo" data-edit-alt>
+      <div class="buttons">
+        <button type="button" class="small" data-save>Save</button>
+        <button type="button" class="small danger" data-delete>Remove</button>
+      </div>
+    </div>
+  </li>
+</template>
+</body>
+</html>

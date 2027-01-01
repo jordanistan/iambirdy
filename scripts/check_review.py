@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 class Page(HTMLParser):
     def __init__(self):
-        super().__init__(); self.ids=set(); self.refs=[]; self.errors=[]; self.csp=False; self.connect=None; self.scoreboards=set(); self.lang=False; self.h1=0; self.title=False
+        super().__init__(); self.ids=set(); self.refs=[]; self.errors=[]; self.csp=False; self.connect=None; self.img=None; self.scoreboards=set(); self.feeds=set(); self.lang=False; self.h1=0; self.title=False
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
         if tag=='html': self.lang=a.get('lang')=='en'
@@ -21,8 +21,11 @@ class Page(HTMLParser):
             self.csp=True
             directive=re.search(r'connect-src ([^;]+)',a.get('content',''))
             self.connect=directive.group(1).strip() if directive else None
+            directive=re.search(r'img-src ([^;]+)',a.get('content',''))
+            self.img=directive.group(1).strip() if directive else None
             if "'unsafe-inline'" in a.get('content','') or "'unsafe-eval'" in a.get('content',''): self.errors.append('Unsafe CSP')
         if a.get('data-scoreboard'): self.scoreboards.add(a['data-scoreboard'])
+        if a.get('data-friends-feed'): self.feeds.add(a['data-friends-feed'])
         if any(k.lower().startswith('on') for k in a): self.errors.append('Inline event handler')
         if tag=='script' and not a.get('src'): self.errors.append('Inline script')
         if 'style' in a: self.errors.append('Inline style')
@@ -37,9 +40,16 @@ def check(root):
     for p in root.rglob('*.html'):
         d=Page(); d.feed(p.read_text()); pages[p]=d
         for e in d.errors: errors.append(f'{p.relative_to(root)}: {e}')
-        # Network access is limited to the scoreboard API named on the same page, and only over HTTPS.
-        allowed={"'none'"}|{'{0.scheme}://{0.netloc}'.format(urlsplit(u)) for u in d.scoreboards if urlsplit(u).scheme=='https'}
-        if d.connect not in allowed: errors.append(f'{p.relative_to(root)}: connect-src must be none or the page scoreboard origin')
+        # Network access is limited to the scoreboard API and friends photo feed named on the same page, over HTTPS only.
+        origin=lambda u: '{0.scheme}://{0.netloc}'.format(urlsplit(u))
+        feeds={origin(u) for u in d.feeds if urlsplit(u).scheme=='https'}
+        apis={origin(u) for u in d.scoreboards if urlsplit(u).scheme=='https'}|feeds
+        connect=set((d.connect or '').split())
+        if not connect or (connect!={"'none'"} and not connect<=apis):
+            errors.append(f'{p.relative_to(root)}: connect-src must be none or origins named by the page scoreboard/photo feed')
+        # Images come from the artifact itself, plus the page's own photo feed.
+        if d.img is not None and not set(d.img.split())<={"'self'"}|feeds:
+            errors.append(f'{p.relative_to(root)}: img-src may add only the page photo feed origin')
         if not(d.lang and d.csp and d.h1==1 and d.title): errors.append(f'{p.relative_to(root)}: missing language/CSP/title or invalid H1 count')
     for p,d in pages.items():
         for tag,ref in d.refs:
