@@ -102,6 +102,12 @@ def make_thumbnail(destination: Path, thumbnail: Path, is_video: bool) -> None:
     raise SystemExit(f'No frame found for {destination.name}')
 
 
+def size(image: Path) -> tuple[int, int]:
+    width, height = subprocess.run(['magick', 'identify', '-format', '%w %h', str(image)],
+                                   check=True, capture_output=True, text=True).stdout.split()
+    return int(width), int(height)
+
+
 def main() -> None:
     if not SOURCE.is_dir():
         raise SystemExit(f'Missing local source folder: {SOURCE}')
@@ -127,6 +133,7 @@ def main() -> None:
         thumbnail = THUMBNAILS / (destination.stem + '.webp')
         if not thumbnail.exists():
             make_thumbnail(destination, thumbnail, is_video)
+        width, height = size(thumbnail)
         is_hero = source == ROOT / 'iambirdy.jpg'
         from_instagram = source.is_relative_to(INSTAGRAM.resolve())
         kind = 'video' if is_video else 'photo'
@@ -134,6 +141,8 @@ def main() -> None:
             'src': f'{HOST}/{filename}',
             'type': 'video' if is_video else 'image',
             'thumb': f'{HOST}/thumbs/{thumbnail.name}',
+            'width': width,
+            'height': height,
             'alt': ("Birdy, a speckled brown and white dog wearing a pink collar, looking toward the camera outdoors"
                     if is_hero else f"{kind.capitalize()} from Birdy's Instagram" if from_instagram
                     else "Video from Birdy's collection" if is_video

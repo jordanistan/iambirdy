@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from birdy_gallery import HOST, render_gallery
+from birdy_gallery import HOST, SHAPES, render_gallery
 
 items = json.loads((ROOT / "birdy-gallery.json").read_text())
 assert len(items) == 589, "Unexpected gallery size; inspect the import before changing totals"
@@ -18,23 +18,24 @@ assert sum(item.get("curated") is True for item in items) == 59
 assert all(item.get("alt", "").strip() and item.get("caption", "").strip() for item in items)
 
 html = render_gallery(items)
-assert html.count('class="grid-item"') == len(items)
-assert html.count('data-featured="true"') == 19
+assert html.count('class="grid-item r') == len(items)
 assert html.count('class="grid-caption"') == 59
 assert "Public copies are optimized for the web" not in html
 assert "Bluebonnets, boat rides, blanket forts" in html
-assert html.count('data-collection="birdy"') == 343
-assert html.count('data-collection="instagram"') == 246
-assert 'data-gallery-collection="featured"' in html
-assert 'data-gallery-collection="instagram"' in html
-assert 'data-gallery-collection="all"' in html
-assert 'aria-label="Collection"' in html
-assert 'data-gallery-filter="video"' in html
+# One wall, no filters or totals: highlights lead, and the Instagram import comes last.
+assert "data-gallery-filter" not in html and "data-gallery-collection" not in html and ">589<" not in html and "589 photos" not in html
+order = re.findall(r'class="grid-thumb" href="([^"]+)"', html)
+by_src = {item["src"]: item for item in items}
+assert all(by_src[src].get("featured") for src in order[:19])
+assert all(by_src[src]["collection"] == "instagram" for src in order[-246:])
+css = (ROOT / "site-assets/site.css").read_text()
+assert all(f".r{value}{{" in css for value in SHAPES), "A tile shape has no style"
 
 for key, val in (
     ("collection", "unknown"),
     ("featured", "yes"),
     ("curated", "yes"),
+    ("width", 0),
     ("src", "https://example.com/birdy-06cb4074424dc62b.webp"),
     ("src", HOST + "/originals/iambirdy.jpg"),
 ):

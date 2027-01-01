@@ -87,3 +87,9 @@
 - Git history was not rewritten, so old commits still contain the media, including the GPS-tagged original. Purging it is an owner decision.
 - Checks passed: every file downloaded through the Worker matched its local copy by SHA-256, and the stored original matched byte for byte; `originals/` returned 404; a byte range returned 206. `node --test` 5 of 5, curation and policy tests, and a fresh stage with 2 pages and 0 errors (under 1 MB, was about 357 MB). Headless Chromium at 1366×900: 50 of 50 visible gallery images loaded, and a photo and a video opened in the viewer with no CSP errors.
 - Remaining: PR checks, merge, and a check of the live site after the Pages deploy. Central `illnetwork/portfolio` is not synced.
+
+## Gallery refresh and new background (2027-01-01)
+
+- Branch `claude/birdy-gallery-refresh-20270101`. Owner feedback: the cream, brown-speckled page background is now a plain cool off-white (`--bg:#f5f7ff`), and the photo wall's type and collection filters and their counts are gone.
+- The wall is now one list in rows of equal height that keep each photo's shape: highlights first, then Birdy's own photos, then the Instagram import. `birdy-gallery.json` gained preview `width`/`height`, which the importer also writes. Reviewed captions sit on the photos. The viewer fills the screen, shows the preview at once, swaps in the full photo and preloads its neighbors.
+- Checks: stage with 2 pages and 0 errors, curation and policy tests pass; headless Chromium at 1366×900 and 390×844 covered layout, Show more, the viewer, keys and video, with no sideways scrolling.
