@@ -2,7 +2,23 @@
 
 Anyone who pets Birdy gets a picture with her, and the friends album on iambirdy.com shows them all.
 
-## Manual way (for now, no tokens or AI)
+## Birdy Cam (the main way)
+
+Open **Birdy Cam** (https://birdy-cam.birdy-scores.workers.dev) on your phone and sign in with the one-time code Cloudflare emails you. Tap **Take or choose a photo**, add a caption if you like, and tap **Post to iambirdy.com**. The photo shows in the album within about a minute, with no git and no deploy. Below the form you can edit a caption or remove a photo.
+
+To make it feel like an app, add it to your home screen once: in Safari, tap **Share → Add to Home Screen**; in Chrome, open the **⋮** menu and tap **Add to Home screen**.
+
+How it works:
+- `photos/cam/app/` is the app. It redraws each photo on the phone at 1600px (plus a 600px preview) and saves it as a JPEG. That removes GPS, camera and other metadata before anything is sent.
+- `photos/cam/` is the `birdy-cam` Worker. Cloudflare Access guards its whole address. The Worker also checks the Access login token on every request, assets included, against `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `OWNER_EMAILS`, which are Worker secrets. Until those are set, it answers 503. It refuses any JPEG that still has EXIF, XMP or IPTC blocks, and refuses changes from other origins.
+- `photos/public/` is the `birdy-photos` Worker. It is read-only: `GET /friends` returns the list (cached for 30s), and `GET /photos/<id>/full.jpg` or `/thumb.jpg` serves a picture.
+- Storage: the R2 bucket `birdy-photos` holds the pictures, and the D1 database `birdy-photos` holds the list (`photos/schema.sql`).
+- The site loads `/friends` when the album opens and adds those photos ahead of any checked-in ones. If the feed is down, the checked-in photos still show. The page CSP allows only that origin, for images and for fetch, and `check_review.py` enforces it.
+- Tests: from `photos/`, run `npm test` (Node's test runner, no network). Deploy with `npx wrangler deploy -c public/wrangler.toml` and `npx wrangler deploy -c cam/wrangler.toml`.
+
+To back up or move photos later, copy the R2 bucket; the D1 table has the captions.
+
+## Manual way (backup, from a computer)
 
 Don't upload original photos to this repository on github.com. It is public, and phone photos carry GPS location and camera data that would stay in its history for good.
 

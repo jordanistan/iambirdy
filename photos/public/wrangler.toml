@@ -1,0 +1,14 @@
+# Public, read-only side of Birdy's friends album: the photo list and the pictures.
+name = "birdy-photos"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "birdy-photos"
+database_id = "756d8d10-10c9-4fdb-887a-95dd7843697b"
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "birdy-photos"
